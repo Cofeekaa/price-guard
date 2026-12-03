@@ -5,6 +5,8 @@ Before an agent swaps, Price Guard compares the live Jupiter quote with Coingeck
 
 Built for the Coingecko × Superteam **Long Tail** hackathon, AI Agents track. Built from 1 December 2026.
 
+**Live demo: https://price-guard.onrender.com** (free instance: the first load after a quiet period takes up to a minute)
+
 ![Blocked swap](docs/screenshots/block.png)
 
 ## The problem
