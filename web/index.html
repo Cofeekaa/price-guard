@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Price Guard</title>
+<script src="https://unpkg.com/@solana/web3.js@1.98.0/lib/index.iife.min.js"></script>
+<style>
+  :root { --bg:#0e1116; --card:#161b22; --line:#2a313c; --text:#e6edf3; --muted:#8b949e;
+          --ok:#2ea043; --warn:#d29922; --bad:#f85149; --accent:#7c5cff; }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif }
+  main { max-width:860px; margin:0 auto; padding:24px 16px 60px }
+  header { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap }
+  h1 { font-size:22px; margin:0 } h1 span { color:var(--muted); font-weight:400; font-size:15px; display:block }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-top:16px }
+  form { display:grid; grid-template-columns:1fr 1fr 1fr 110px; gap:10px; align-items:end }
+  @media (max-width:640px) { form { grid-template-columns:1fr 1fr } }
+  label { font-size:12px; color:var(--muted); display:block; margin-bottom:4px }
+  input { width:100%; padding:10px; border-radius:8px; border:1px solid var(--line); background:#0d1117; color:var(--text); font-size:15px }
+  button { padding:10px 14px; border-radius:8px; border:0; background:var(--accent); color:#fff; font-weight:600; cursor:pointer; font-size:15px }
+  button.secondary { background:transparent; border:1px solid var(--line); color:var(--text) }
+  button:disabled { opacity:.45; cursor:not-allowed }
+  .verdict { font-size:28px; font-weight:800; letter-spacing:.5px }
+  .ALLOW { color:var(--ok) } .WARN { color:var(--warn) } .BLOCK { color:var(--bad) }
+  .trade { color:var(--muted); margin-top:4px }
+  ul.checks { list-style:none; padding:0; margin:14px 0 0 }
+  ul.checks li { padding:10px 0; border-top:1px solid var(--line); display:grid; grid-template-columns:24px 1fr auto; gap:8px }
+  .val { font-variant-numeric:tabular-nums; font-weight:600; white-space:nowrap }
+  .detail { color:var(--muted); font-size:13px } .detail a { color:#58a6ff }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:14px }
+  .muted { color:var(--muted); font-size:13px }
+  footer { margin-top:20px; font-size:13px; color:var(--muted) } footer a { color:#58a6ff }
+  .spin { display:inline-block; width:14px; height:14px; border:2px solid #fff6; border-top-color:#fff; border-radius:50%; animation:s 1s linear infinite; vertical-align:-2px }
+  @keyframes s { to { transform:rotate(360deg) } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>🛡️ Price Guard <span>Pre-trade check for Solana swaps: Jupiter quote vs Coingecko market data</span></h1>
+    <button class="secondary" id="connect">Connect Phantom</button>
+  </header>
+
+  <div class="card">
+    <form id="f">
+      <div><label>You sell</label><input name="input" value="SOL" required></div>
+      <div><label>You buy (symbol or mint)</label><input name="output" value="BONK" required></div>
+      <div><label>Amount</label><input name="amount" value="1" required inputmode="decimal"></div>
+      <div><button id="go">Check</button></div>
+    </form>
+    <p class="muted">Symbols: SOL, USDC, USDT, JUP, BONK, WIF, or paste any Solana token mint address.</p>
+  </div>
+
+  <div class="card" id="out" hidden></div>
+
+  <footer>
+    Market data: <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data by Coingecko API</a> ·
+    Quotes: Jupiter · Onchain reads: Solana RPC. Not financial advice.
+  </footer>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const icon = { pass:'✅', warn:'⚠️', block:'⛔', skip:'➖' };
+let wallet = null, last = null;
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+$('#connect').onclick = async () => {
+  const p = window.phantom?.solana || window.solana;
+  if (!p?.isPhantom) { window.open('https://phantom.app/', '_blank'); return; }
+  const r = await p.connect();
+  wallet = { provider: p, pubkey: r.publicKey.toString() };
+  $('#connect').textContent = wallet.pubkey.slice(0,4) + '…' + wallet.pubkey.slice(-4);
+  if (last) render(last);
+};
+
+$('#f').onsubmit = async (e) => {
+  e.preventDefault();
+  const fd = Object.fromEntries(new FormData(e.target));
+  $('#go').disabled = true; $('#go').innerHTML = '<span class="spin"></span>';
+  try {
+    const r = await fetch('/api/check', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify(fd) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error);
+    last = j; render(j);
+  } catch (err) {
+    $('#out').hidden = false; $('#out').innerHTML = `<div class="BLOCK">Error: ${esc(err.message)}</div>`;
+  } finally { $('#go').disabled = false; $('#go').textContent = 'Check'; }
+};
+
+function render(r) {
+  const t = r.trade;
+  const items = r.checks.map(c => {
+    const src = (c.sources||[]).map((s,i) => `<a href="${esc(s)}" target="_blank" rel="noopener">[${i+1}]</a>`).join(' ');
+    const v = c.value !== undefined ? `${esc(c.value)}${c.unit ? ' ' + esc(c.unit) : ''}` : '';
+    return `<li><span>${icon[c.status]}</span><div><div>${esc(c.title)}</div>
+      <div class="detail">${esc(c.detail)} ${c.threshold ? '· ' + esc(c.threshold) : ''} ${src}</div></div>
+      <span class="val">${v}</span></li>`;
+  }).join('');
+  const canSwap = r.verdict !== 'BLOCK';
+  $('#out').hidden = false;
+  $('#out').innerHTML = `
+    <div class="verdict ${r.verdict}">${r.verdict}</div>
+    <div class="trade">${Number(t.input.amount).toLocaleString()} ${esc(t.input.symbol)} (~$${Number(t.input.usd).toLocaleString()}) → ${Number(t.output.amount).toLocaleString(undefined,{maximumFractionDigits:6})} ${esc(t.output.symbol)} (~$${Number(t.output.usd).toLocaleString()}) · route ${esc(t.route.join(' → '))}</div>
+    <ul class="checks">${items}</ul>
+    <div class="row">
+      ${r.verdict === 'WARN' ? '<label class="muted"><input type="checkbox" id="acc" style="width:auto"> I accept the warnings</label>' : ''}
+      <button id="swap" ${canSwap ? '' : 'disabled'}>${canSwap ? (wallet ? 'Swap with Phantom' : 'Connect Phantom to swap') : 'Swap blocked'}</button>
+      <span class="muted" id="msg">Checked ${new Date(r.checkedAt).toLocaleTimeString()} · Coingecko mode: ${esc(r.coingeckoMode)} · <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener" style="color:#58a6ff">Data by Coingecko API</a></span>
+    </div>`;
+  const btn = $('#swap');
+  if (btn && canSwap) btn.onclick = () => swap(r);
+}
+
+async function swap(r) {
+  if (!wallet) return $('#connect').click();
+  const msg = $('#msg');
+  try {
+    msg.textContent = 'Building transaction…';
+    const res = await fetch('/api/swap', { method:'POST', headers:{'content-type':'application/json'},
+      body: JSON.stringify({ checkId: r.checkId, userPublicKey: wallet.pubkey, acceptWarnings: !!$('#acc')?.checked }) });
+    const j = await res.json();
+    if (!res.ok) throw new Error(j.error);
+    const bytes = Uint8Array.from(atob(j.swapTransaction), c => c.charCodeAt(0));
+    const tx = solanaWeb3.VersionedTransaction.deserialize(bytes);
+    msg.textContent = 'Confirm in Phantom…';
+    const { signature } = await wallet.provider.signAndSendTransaction(tx);
+    msg.innerHTML = `Sent: <a style="color:#58a6ff" target="_blank" rel="noopener" href="https://solscan.io/tx/${esc(signature)}">${esc(signature.slice(0,12))}…</a>`;
+  } catch (e) { msg.textContent = 'Not sent: ' + e.message; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "price-guard",
+  "version": "0.1.0",
+  "description": "Pre-trade safety check for Solana AI agents: Jupiter quote vs Coingecko market data, onchain token risks. Returns ALLOW / WARN / BLOCK with sources.",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "bin": { "price-guard": "src/cli.js", "price-guard-mcp": "src/mcp.js" },
+  "scripts": {
+    "check": "node src/cli.js",
+    "mcp": "node src/mcp.js",
+    "web": "node web/server.js",
+    "test": "node --test test/"
+  }
+}
