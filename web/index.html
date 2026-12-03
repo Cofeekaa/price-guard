@@ -31,6 +31,23 @@
   .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:14px }
   .muted { color:var(--muted); font-size:13px }
   footer { margin-top:20px; font-size:13px; color:var(--muted) } footer a { color:#58a6ff }
+  .pick { width:100%; display:flex; align-items:center; gap:8px; padding:8px 10px; background:#0d1117; border:1px solid var(--line); color:var(--text); font-weight:600; text-align:left }
+  .pick:hover { border-color:var(--accent) }
+  .pick img, .tok img { width:24px; height:24px; border-radius:50%; background:#2a313c; flex:none }
+  .pick img:not([src]), .tok img:not([src]) { visibility:hidden }
+  .pick span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap } .pick i { font-style:normal; color:var(--muted) }
+  button.link { background:none; border:0; color:#58a6ff; padding:0; font-size:13px; font-weight:500 }
+  .modal { position:fixed; inset:0; background:#0009; display:flex; align-items:flex-start; justify-content:center; padding:60px 16px; z-index:10 }
+  .modal[hidden] { display:none }
+  .sheet { background:var(--card); border:1px solid var(--line); border-radius:14px; width:100%; max-width:460px; padding:16px; max-height:80vh; display:flex; flex-direction:column }
+  .sheet h3 { margin:0 0 10px; font-size:16px; display:flex; justify-content:space-between }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 }
+  .chip { display:flex; align-items:center; gap:6px; padding:5px 10px 5px 6px; border-radius:999px; background:#0d1117; border:1px solid var(--line); color:var(--text); font-size:13px; font-weight:600 }
+  .chip img { width:18px; height:18px; border-radius:50% }
+  .list { overflow-y:auto; margin:0 -6px }
+  .tok { display:flex; align-items:center; gap:10px; width:100%; padding:9px 6px; background:none; border:0; border-radius:8px; color:var(--text); text-align:left; font-weight:400 }
+  .tok:hover, .tok.active { background:#0d1117 }
+  .tok b { display:block } .tok small { color:var(--muted) } .tok .liq { margin-left:auto; color:var(--muted); font-size:12px; text-align:right; white-space:nowrap }
   .spin { display:inline-block; width:14px; height:14px; border:2px solid #fff6; border-top-color:#fff; border-radius:50%; animation:s 1s linear infinite; vertical-align:-2px }
   @keyframes s { to { transform:rotate(360deg) } }
 </style>
@@ -44,16 +61,29 @@
 
   <div class="card">
     <form id="f">
-      <div><label>You sell</label><input name="input" value="SOL" required></div>
-      <div><label>You buy (symbol or mint)</label><input name="output" value="BONK" required></div>
+      <div><label>You sell</label>
+        <button type="button" class="pick" data-side="input"><img alt=""><span>SOL</span><i>▾</i></button>
+        <input type="hidden" name="input" value="SOL"></div>
+      <div><label>You buy</label>
+        <button type="button" class="pick" data-side="output"><img alt=""><span>BONK</span><i>▾</i></button>
+        <input type="hidden" name="output" value="BONK"></div>
       <div><label>Amount</label><input name="amount" value="1" required inputmode="decimal"></div>
       <div><button id="go">Check</button></div>
     </form>
-    <p class="muted">Symbols: SOL, USDC, USDT, JUP, BONK, WIF, or paste any Solana token mint address.</p>
+    <p class="muted">Pick a token, search any Solana token by name or ticker, or paste a mint address. <button type="button" class="link" id="flip">⇅ swap sides</button></p>
   </div>
 
   <div class="card" id="out" hidden></div>
 
+  <div class="modal" id="modal" hidden>
+    <div class="sheet" role="dialog" aria-label="Select a token">
+      <h3><span>Select a token</span><button type="button" class="link" id="close">Close</button></h3>
+      <input id="q" placeholder="Search name, ticker or paste mint address" autocomplete="off">
+      <div class="chips" id="chips"></div>
+      <div class="list" id="results"></div>
+      <p class="muted" id="qstatus"></p>
+    </div>
+  </div>
   <footer>
     Market data: <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data by Coingecko API</a> ·
     Quotes: Jupiter · Onchain reads: Solana RPC. Not financial advice.
@@ -64,6 +94,84 @@ const $ = (s) => document.querySelector(s);
 const icon = { pass:'✅', warn:'⚠️', block:'⛔', skip:'➖' };
 let wallet = null, last = null;
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// ---- Token picker -------------------------------------------------------
+const IMG = 'https://coin-images.coingecko.com/coins/images/';
+const POPULAR = [
+  { symbol:'SOL', name:'Solana', mint:'So11111111111111111111111111111111111111112', image: IMG+'4128/small/solana.png' },
+  { symbol:'USDC', name:'USD Coin', mint:'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', image: IMG+'6319/small/usdc.png' },
+  { symbol:'USDT', name:'Tether', mint:'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB', image: IMG+'325/small/Tether.png' },
+  { symbol:'JUP', name:'Jupiter', mint:'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN', image: IMG+'34188/small/jup.png' },
+  { symbol:'BONK', name:'Bonk', mint:'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263', image: IMG+'28600/large/bonk.jpg' },
+  { symbol:'WIF', name:'dogwifhat', mint:'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm', image: IMG+'33566/large/dogwifhat.jpg' },
+];
+const sel = { input: POPULAR[0], output: POPULAR[4] };
+let side = 'input', timer = null, items = [], active = -1;
+const isMint = (s) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s);
+const money = (x) => x == null ? '' : x >= 1e6 ? '$' + (x/1e6).toFixed(1) + 'M' : x >= 1e3 ? '$' + (x/1e3).toFixed(0) + 'k' : '$' + Math.round(x);
+
+function setToken(sd, t) {
+  sel[sd] = t;
+  const b = document.querySelector(`.pick[data-side="${sd}"]`);
+  const img = b.querySelector('img');
+  if (t.image) img.src = t.image; else img.removeAttribute('src');
+  b.querySelector('span').textContent = t.symbol || (t.mint.slice(0,4) + '…' + t.mint.slice(-4));
+  document.querySelector(`input[name="${sd}"]`).value = t.mint;
+  // A result belongs to the pair it checked: drop it so Swap cannot run an old quote.
+  if (last) { last = null; $('#out').hidden = true; $('#out').innerHTML = ''; }
+}
+setToken('input', sel.input); setToken('output', sel.output);
+
+function openPicker(sd) {
+  side = sd; $('#modal').hidden = false; $('#q').value = ''; $('#qstatus').textContent = '';
+  $('#chips').innerHTML = POPULAR.map((t, i) => `<button type="button" class="chip" data-i="${i}"><img src="${esc(t.image)}" alt="">${esc(t.symbol)}</button>`).join('');
+  showList(POPULAR); $('#q').focus();
+}
+function closePicker() { $('#modal').hidden = true; }
+function showList(list) {
+  items = list; active = list.length ? 0 : -1;
+  $('#results').innerHTML = list.map((t, i) => `<button type="button" class="tok${i === active ? ' active' : ''}" data-i="${i}">
+    <img ${t.image ? `src="${esc(t.image)}"` : ''} alt=""><span><b>${esc(t.symbol || '?')}</b><small>${esc(t.name || '')} · ${esc(t.mint.slice(0,4))}…${esc(t.mint.slice(-4))}</small></span>
+    <span class="liq">${t.liquidityUsd != null ? esc(money(t.liquidityUsd)) + '<br>liquidity' : ''}</span></button>`).join('');
+}
+function choose(t) { if (!t) return; setToken(side, t); closePicker(); }
+
+document.querySelectorAll('.pick').forEach((b) => b.onclick = () => openPicker(b.dataset.side));
+$('#close').onclick = closePicker;
+$('#modal').onclick = (e) => { if (e.target.id === 'modal') closePicker(); };
+$('#chips').onclick = (e) => { const c = e.target.closest('.chip'); if (c) choose(POPULAR[c.dataset.i]); };
+$('#results').onclick = (e) => { const c = e.target.closest('.tok'); if (c) choose(items[c.dataset.i]); };
+$('#flip').onclick = () => { const a = sel.input; setToken('input', sel.output); setToken('output', a); };
+$('#q').onkeydown = (e) => {
+  if (e.key === 'Escape') return closePicker();
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault(); if (!items.length) return;
+    active = (active + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    document.querySelectorAll('.tok').forEach((el, i) => el.classList.toggle('active', i === active));
+    document.querySelectorAll('.tok')[active]?.scrollIntoView({ block:'nearest' });
+  }
+  if (e.key === 'Enter') { e.preventDefault(); choose(items[active]); }
+};
+$('#q').oninput = () => {
+  const q = $('#q').value.trim();
+  clearTimeout(timer);
+  if (!q) { $('#qstatus').textContent = ''; return showList(POPULAR); }
+  if (isMint(q)) { $('#qstatus').textContent = 'Mint address'; return showList([{ mint: q, symbol: null, name: 'Custom token' }]); }
+  const local = POPULAR.filter(t => (t.symbol + ' ' + t.name).toLowerCase().includes(q.toLowerCase()));
+  showList(local);
+  if (q.length < 2) { $('#qstatus').textContent = ''; return; }
+  $('#qstatus').innerHTML = '<span class="spin"></span> Searching Coingecko…';
+  timer = setTimeout(async () => {
+    try {
+      const r = await fetch('/api/search?q=' + encodeURIComponent(q));
+      const j = await r.json();
+      if ($('#q').value.trim() !== q) return;
+      const seen = new Set(local.map(t => t.mint));
+      showList([...local, ...j.tokens.filter(t => !seen.has(t.mint))]);
+      $('#qstatus').innerHTML = j.tokens.length ? 'Ranked by pool liquidity · <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener" style="color:#58a6ff">Data by Coingecko API</a>' : 'Nothing found';
+    } catch { $('#qstatus').textContent = 'Search failed, try again'; }
+  }, 300);
+};
 
 $('#connect').onclick = async () => {
   const p = window.phantom?.solana || window.solana;
@@ -77,12 +185,14 @@ $('#connect').onclick = async () => {
 $('#f').onsubmit = async (e) => {
   e.preventDefault();
   const fd = Object.fromEntries(new FormData(e.target));
+  const names = { input: sel.input.symbol, output: sel.output.symbol };
   $('#go').disabled = true; $('#go').innerHTML = '<span class="spin"></span>';
   try {
     const r = await fetch('/api/check', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify(fd) });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error);
-    last = j; render(j);
+    if (fd.input !== sel.input.mint || fd.output !== sel.output.mint) return; // pair changed while checking
+    j.names = names; last = j; render(j);
   } catch (err) {
     $('#out').hidden = false; $('#out').innerHTML = `<div class="BLOCK">Error: ${esc(err.message)}</div>`;
   } finally { $('#go').disabled = false; $('#go').textContent = 'Check'; }
@@ -101,7 +211,7 @@ function render(r) {
   $('#out').hidden = false;
   $('#out').innerHTML = `
     <div class="verdict ${r.verdict}">${r.verdict}</div>
-    <div class="trade">${Number(t.input.amount).toLocaleString()} ${esc(t.input.symbol)} (~$${Number(t.input.usd).toLocaleString()}) → ${Number(t.output.amount).toLocaleString(undefined,{maximumFractionDigits:6})} ${esc(t.output.symbol)} (~$${Number(t.output.usd).toLocaleString()}) · route ${esc(t.route.join(' → '))}</div>
+    <div class="trade">${Number(t.input.amount).toLocaleString()} ${esc(r.names?.input || t.input.symbol)} (~$${Number(t.input.usd).toLocaleString()}) → ${Number(t.output.amount).toLocaleString(undefined,{maximumFractionDigits:6})} ${esc(r.names?.output || t.output.symbol)} (~$${Number(t.output.usd).toLocaleString()}) · route ${esc(t.route.join(' → '))}</div>
     <ul class="checks">${items}</ul>
     <div class="row">
       ${r.verdict === 'WARN' ? '<label class="muted"><input type="checkbox" id="acc" style="width:auto"> I accept the warnings</label>' : ''}

@@ -68,18 +68,21 @@ WALLET_KEYPAIR_PATH=./agent-keypair.json node src/agent.js plan.json --execute
 ```
 Example dry run (3 Dec 2026, live data):
 ```
-5 USDC → SOL: BLOCK, held (Quote vs Coingecko market price: 3.211%)
+5 USDC → SOL: ALLOW, would execute
 5 USDC → JUP: WARN, held (Top-10 holder concentration: 64.64%)
 0.05 SOL → WIF: ALLOW, would execute
-500000 USDC → BONK: BLOCK, skipped (trade $499811.93 is above the plan cap $25)
+500000 USDC → BONK: BLOCK, skipped (trade $499662.5 is above the plan cap $25)
 ```
-The first line is a real catch: for a $5 order the router's best quote was 3.2% worse than Coingecko's SOL price. The agent signs transactions with Node's built-in ed25519, so there are still no dependencies. Use a separate wallet with small funds; keypair files are git-ignored. Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` to get holds and executions in Telegram.
+The agent signs transactions with Node's built-in ed25519, so there are still no dependencies. Use a separate wallet with small funds; keypair files are git-ignored. Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` to get holds and executions in Telegram.
 
 Without an API key the guard uses Coingecko's public price endpoint and onchain reads; liquidity, 1h move and holder checks are marked as skipped. With a key (`COINGECKO_API_PLAN=pro` for the hackathon Analyst key, `demo` for a free Demo key) all checks run.
 
 ## How Coingecko API is used
 
-- `/onchain/simple/networks/solana/token_price/{addresses}` (or `/simple/token_price/solana` without a key): market price of both tokens, used to value what you give and what you get.
+- `/simple/token_price/solana`: Coingecko's aggregated market price for listed tokens, used to value what you give and what you get.
+- `/onchain/simple/networks/solana/token_price/{address}`: onchain DEX price for long-tail tokens that are not listed.
+- `/onchain/search/pools`: token search in the web app, ranked by pool liquidity.
+- `/search` and `/coins/{id}` (without a key): token search in the web app, keeping coins that have a Solana contract.
 - `/onchain/networks/solana/tokens/{address}/pools`: deepest pool liquidity, 24h volume and 1h price change of the token being bought.
 - `/onchain/networks/solana/tokens/{address}/info`: holder count, top-10 holder share, GT score.
 

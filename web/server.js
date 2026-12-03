@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { config } from '../src/config.js';
 import { checkSwap } from '../src/guard.js';
+import { searchTokens } from '../src/coingecko.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const checks = new Map(); // checkId -> { result, t }
@@ -28,6 +29,11 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && (req.url === '/' || req.url === '/index.html')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       return res.end(readFileSync(join(here, 'index.html')));
+    }
+    if (req.method === 'GET' && req.url.startsWith('/api/search')) {
+      const q = new URL(req.url, 'http://x').searchParams.get('q') || '';
+      if (q.length < 2 || q.length > 64) return json(res, 200, { tokens: [] });
+      return json(res, 200, { tokens: await searchTokens(q) });
     }
     if (req.method === 'POST' && req.url === '/api/check') {
       const b = await readBody(req);

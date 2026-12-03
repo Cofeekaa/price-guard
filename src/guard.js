@@ -11,6 +11,7 @@ const TRUSTED_AUTHORITY = new Set([KNOWN.USDC.mint, KNOWN.USDT.mint]);
 // Wrapped SOL is held mostly by programs and pools: holder concentration says nothing about risk.
 const SKIP_CONCENTRATION = new Set([KNOWN.SOL.mint, KNOWN.USDC.mint, KNOWN.USDT.mint]);
 
+const SYMBOL_BY_MINT = Object.fromEntries(Object.entries(KNOWN).map(([k, v]) => [v.mint, k]));
 const round = (x, d = 4) => (x == null || !Number.isFinite(x) ? x : Number(x.toFixed(d)));
 
 function toRaw(amountUi, decimals) {
@@ -191,8 +192,8 @@ export async function checkSwap({ input, output, amount, slippageBps = 50, polic
     verdict,
     reasons: checks.filter((c) => c.status === 'block' || c.status === 'warn').map((c) => `${c.title}: ${c.value ?? ''}${c.unit ?? ''}`.trim()),
     trade: {
-      input: { symbol: String(input), mint: inMint, amount: Number(amount), usd: round(inUsd, 2), priceUsd: pIn.value },
-      output: { symbol: info?.value?.symbol || String(output), mint: outMint, amount: outUi, usd: round(outUsd, 2), priceUsd: pOut.value },
+      input: { symbol: SYMBOL_BY_MINT[inMint] || String(input), mint: inMint, amount: Number(amount), usd: round(inUsd, 2), priceUsd: pIn.value },
+      output: { symbol: info?.value?.symbol || SYMBOL_BY_MINT[outMint] || String(output), mint: outMint, amount: outUi, usd: round(outUsd, 2), priceUsd: pOut.value },
       slippageBps,
       minOut: fromRaw(quote.value.minOutRaw, outAcc.value.decimals),
       route: quote.value.route,
