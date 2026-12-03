@@ -1,0 +1,12 @@
+{
+  "intervalSec": 300,
+  "maxUsdPerTrade": 25,
+  "allowWarn": false,
+  "policy": { "blockGapPct": 2 },
+  "trades": [
+    { "input": "USDC", "output": "SOL", "amount": 5, "everySec": 3600 },
+    { "input": "USDC", "output": "JUP", "amount": 5 },
+    { "input": "SOL", "output": "WIF", "amount": 0.05 },
+    { "input": "USDC", "output": "BONK", "amount": 500000 }
+  ]
+}

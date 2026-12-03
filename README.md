@@ -26,11 +26,12 @@ AI trading agents execute whatever quote the router gives them. On long-tail Sol
 
 All thresholds are set in `.env`. Every decision is appended to `logs/decisions.jsonl` with its inputs, so you can audit what the agent did and why.
 
-## Three ways to use it
+## Four ways to use it
 
 1. **MCP tool for any AI agent** (Claude, Cursor, Codex, Solana Agent Kit with MCP): the tool `check_swap` returns the verdict, the reasons and the sources. The tool description tells the agent never to trade on BLOCK.
 2. **Web app with Phantom**: check a swap, then sign it. The server refuses to build the transaction for a BLOCK verdict or a check older than 60 seconds, so the guard can't be skipped from the UI.
 3. **CLI** for scripts and bots: exit code 2 on BLOCK.
+4. **Autonomous agent** (`src/agent.js`): runs a trading plan on its own (DCA, rebalancing), checks every trade with the guard, holds anything that is not ALLOW, signs and sends allowed trades with its own wallet, logs every decision and posts holds to Telegram.
 
 ## Setup
 
@@ -59,6 +60,21 @@ claude mcp add price-guard -- node /full/path/to/price-guard/src/mcp.js
 ```
 Then ask the agent: "Swap 1 SOL to BONK, but check it with price-guard first."
 
+Autonomous agent:
+```bash
+cp plan.example.json plan.json      # your planned trades, cap per trade, policy
+node src/agent.js plan.json --once  # dry run: shows what it would execute and what it holds
+WALLET_KEYPAIR_PATH=./agent-keypair.json node src/agent.js plan.json --execute
+```
+Example dry run (3 Dec 2026, live data):
+```
+5 USDC → SOL: BLOCK, held (Quote vs Coingecko market price: 3.211%)
+5 USDC → JUP: WARN, held (Top-10 holder concentration: 64.64%)
+0.05 SOL → WIF: ALLOW, would execute
+500000 USDC → BONK: BLOCK, skipped (trade $499811.93 is above the plan cap $25)
+```
+The first line is a real catch: for a $5 order the router's best quote was 3.2% worse than Coingecko's SOL price. The agent signs transactions with Node's built-in ed25519, so there are still no dependencies. Use a separate wallet with small funds; keypair files are git-ignored. Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` to get holds and executions in Telegram.
+
 Without an API key the guard uses Coingecko's public price endpoint and onchain reads; liquidity, 1h move and holder checks are marked as skipped. With a key (`COINGECKO_API_PLAN=pro` for the hackathon Analyst key, `demo` for a free Demo key) all checks run.
 
 ## How Coingecko API is used
@@ -84,6 +100,7 @@ src/solana.js      Solana RPC mint reads, Jupiter quotes
 src/guard.js       checks, verdict, decision log, memo
 src/cli.js         command line
 src/mcp.js         MCP server (stdio, no dependencies)
+src/agent.js       autonomous agent: plan, guard, sign, send, notify
 web/               demo server and page with Phantom
 ```
 

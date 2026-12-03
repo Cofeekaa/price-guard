@@ -18,7 +18,8 @@ const json = (res, code, body) => {
 };
 const readBody = (req) => new Promise((ok, bad) => {
   let b = '';
-  req.on('data', (c) => { b += c; if (b.length > 1e5) req.destroy(); });
+  req.on('data', (c) => { b += c; if (b.length > 1e5) { req.destroy(); bad(new Error('Request body too large')); } });
+  req.on('error', bad);
   req.on('end', () => { try { ok(b ? JSON.parse(b) : {}); } catch (e) { bad(e); } });
 });
 
@@ -35,6 +36,7 @@ const server = createServer(async (req, res) => {
         slippageBps: Number(b.slippageBps) || 50,
       });
       const checkId = randomUUID();
+      for (const [id, c] of checks) if (Date.now() - c.t > CHECK_TTL_MS) checks.delete(id);
       checks.set(checkId, { result, t: Date.now() });
       return json(res, 200, { checkId, ...result });
     }

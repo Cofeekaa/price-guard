@@ -1,3 +1,6 @@
 .env
 node_modules/
 logs/*.jsonl
+plan.json
+*keypair*.json
+id.json

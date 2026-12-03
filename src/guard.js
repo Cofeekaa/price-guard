@@ -8,6 +8,8 @@ import { mintAccount, jupiterQuote, resolveToken, KNOWN } from './solana.js';
 
 // Issuer-controlled stablecoins legitimately keep mint/freeze authority.
 const TRUSTED_AUTHORITY = new Set([KNOWN.USDC.mint, KNOWN.USDT.mint]);
+// Wrapped SOL is held mostly by programs and pools: holder concentration says nothing about risk.
+const SKIP_CONCENTRATION = new Set([KNOWN.SOL.mint, KNOWN.USDC.mint, KNOWN.USDT.mint]);
 
 const round = (x, d = 4) => (x == null || !Number.isFinite(x) ? x : Number(x.toFixed(d)));
 
@@ -58,7 +60,8 @@ export async function checkSwap({ input, output, amount, slippageBps = 50, polic
   check(checks, {
     id: 'quote_vs_market',
     title: 'Quote vs Coingecko market price',
-    status: gapPct >= pol.blockGapPct ? 'block' : gapPct >= pol.warnGapPct ? 'warn' : 'pass',
+    // A missing or zero price gives NaN/Infinity: never let that pass as a small gap.
+    status: !Number.isFinite(gapPct) || gapPct >= pol.blockGapPct ? 'block' : gapPct >= pol.warnGapPct ? 'warn' : 'pass',
     value: round(gapPct, 3),
     unit: '%',
     threshold: `warn ≥ ${pol.warnGapPct}%, block ≥ ${pol.blockGapPct}%`,
@@ -163,7 +166,7 @@ export async function checkSwap({ input, output, amount, slippageBps = 50, polic
       check(checks, {
         id: 'holder_concentration',
         title: 'Top-10 holder concentration',
-        status: v.top10Pct >= pol.warnTop10Pct && !trusted ? 'warn' : 'pass',
+        status: v.top10Pct >= pol.warnTop10Pct && !SKIP_CONCENTRATION.has(outMint) ? 'warn' : 'pass',
         value: round(v.top10Pct, 2),
         unit: '%',
         threshold: `warn ≥ ${pol.warnTop10Pct}%`,
